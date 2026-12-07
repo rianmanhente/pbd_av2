@@ -26,7 +26,6 @@ BEGIN
     DECLARE venda_ultima_ordem INT;
     DECLARE venda_km_embarque DECIMAL(8,1);
     DECLARE venda_km_desembarque DECIMAL(8,1);
-    DECLARE venda_ocupada INT;
     DECLARE venda_id_desconto INT DEFAULT NULL;
     DECLARE venda_desconto_antecedencia DECIMAL(5,2) DEFAULT 0;
     DECLARE venda_rota_completa BOOLEAN DEFAULT FALSE;
@@ -46,11 +45,6 @@ BEGIN
     JOIN Rota r ON r.id_rota = v.id_rota
     WHERE v.id_viagem = p_viagem;
 
-    -- Conferir a poltrona no ônibus
-    IF p_poltrona > venda_capacidade THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Poltrona maior que a capacidade do ônibus.';
-    END IF;
-
     -- Conferir o trecho
     SELECT ordem, km_desde_origem INTO venda_ordem_embarque, venda_km_embarque
     FROM RotaParada WHERE id_rota = venda_rota AND id_local = p_embarque;
@@ -65,17 +59,20 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Trecho inválido para esta viagem.';
     END IF;
 
-    -- Conferir se a poltrona está livre no trecho
-    SELECT COUNT(*) INTO venda_ocupada
-    FROM Passagem p
-    JOIN RotaParada e ON e.id_rota = venda_rota AND e.id_local = p.id_local_embarque
-    JOIN RotaParada d ON d.id_rota = venda_rota AND d.id_local = p.id_local_desembarque
-    WHERE p.id_viagem = p_viagem
-      AND p.poltrona = p_poltrona
-      AND e.ordem < venda_ordem_desembarque
-      AND d.ordem > venda_ordem_embarque;
+    -- Conferir a poltrona
+    IF p_poltrona > venda_capacidade THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Poltrona maior que a capacidade do ônibus.';
+    END IF;
 
-    IF venda_ocupada > 0 THEN
+    IF EXISTS (
+        SELECT * FROM Passagem p
+        JOIN RotaParada e ON e.id_rota = venda_rota AND e.id_local = p.id_local_embarque
+        JOIN RotaParada d ON d.id_rota = venda_rota AND d.id_local = p.id_local_desembarque
+        WHERE p.id_viagem = p_viagem
+          AND p.poltrona = p_poltrona
+          AND e.ordem < venda_ordem_desembarque
+          AND d.ordem > venda_ordem_embarque
+    ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Poltrona já vendida para parte deste trecho.';
     END IF;
 
